@@ -29,6 +29,7 @@ frontend/.vite/
 .docker/
 
 # Project-specific local artifacts
+.env
 backend/app/data/
 *.sqlite3
 *.db
