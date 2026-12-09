@@ -1,4 +1,4 @@
-version: '3.8'
+name: lightweightorchestrator
 
 services:
   backend:
@@ -9,14 +9,56 @@ services:
       - "8088:8088"
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - orchestrator-data:/app
+      - ./:/workspace:ro
+      - orchestrator-data:/app/data
+      - nagios-status:/var/lib/nagios4:ro
     environment:
-      - DATABASE_URL=sqlite:////app/orchestrator.db
+      - DATABASE_URL=sqlite:////app/data/orchestrator.db
       - HEALTH_CHECK_INTERVAL=5
       - MAX_RESTART_ATTEMPTS=5
       - RESTART_BACKOFF_BASE=5
       - API_HOST=0.0.0.0
       - API_PORT=8088
+      - ANSIBLE_RUNNER_CONTAINER=lightweight-orchestrator-ansible-runner
+      - ANSIBLE_TIMEOUT_SECONDS=${ANSIBLE_TIMEOUT_SECONDS-}
+      - NAGIOS_STATUS_FILE=/var/lib/nagios4/status.dat
+      - NAGIOS_STATUS_MAX_AGE_SECONDS=${NAGIOS_STATUS_MAX_AGE_SECONDS-}
+      - NAGIOS_RECOVERY_MAP=${NAGIOS_RECOVERY_MAP-}
+      - NAGIOS_RECOVERY_COOLDOWN_SECONDS=${NAGIOS_RECOVERY_COOLDOWN_SECONDS-}
+      - NAGIOS_RECOVERY_MAX_ATTEMPTS_PER_HOUR=${NAGIOS_RECOVERY_MAX_ATTEMPTS_PER_HOUR-}
+      - NAGIOS_RECOVERY_VERIFY_TIMEOUT_SECONDS=${NAGIOS_RECOVERY_VERIFY_TIMEOUT_SECONDS-}
+    depends_on:
+      ansible-runner:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ansible-runner:
+    build:
+      context: .
+      dockerfile: ansible/Dockerfile
+    container_name: lightweight-orchestrator-ansible-runner
+    volumes:
+      - ./:/workspace:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - COMPOSE_PROJECT_NAME=lightweightorchestrator
+    healthcheck:
+      test: ["CMD-SHELL", "ansible-playbook --version >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  nagios:
+    build:
+      context: ./nagios
+      dockerfile: Dockerfile
+    ports:
+      - "127.0.0.1:8081:80"
+    environment:
+      - NAGIOSADMIN_PASSWORD=${NAGIOSADMIN_PASSWORD:-change-me-before-exposing}
+    volumes:
+      - nagios-status:/var/lib/nagios4
     restart: unless-stopped
 
   frontend:
@@ -31,3 +73,4 @@ services:
 
 volumes:
   orchestrator-data:
+  nagios-status:

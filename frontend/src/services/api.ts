@@ -4,7 +4,11 @@ import type {
   ContainerEvent,
   ContainerStats,
   CreateContainerPayload,
-  SystemStats
+  SystemStats,
+  Deployment,
+  MonitoringAlerts,
+  MonitoringSnapshot,
+  RecoveryEvent
 } from '../types';
 
 const BASE_URL = import.meta.env.VITE_API_URL || '';
@@ -59,6 +63,15 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
 
 export const api = {
   getSystemStats: () => request<SystemStats>('/api/system/stats'),
+  getDeployments: () => request<Deployment[]>('/api/deployments'),
+  startDeployment: (action: 'deploy' | 'restart') =>
+    request<Deployment>('/api/deployments', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  getMonitoring: () => request<MonitoringSnapshot>('/api/monitoring'),
+  getMonitoringAlerts: () => request<MonitoringAlerts>('/api/monitoring/alerts'),
+  getRecoveryEvents: () => request<RecoveryEvent[]>('/api/recovery/events'),
   getContainers: () => request<Container[]>('/api/containers'),
   getContainerDetail: (id: string) => request<ContainerDetail>(`/api/containers/${id}`),
   createContainer: (payload: CreateContainerPayload) =>

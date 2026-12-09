@@ -25,11 +25,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             <h1 className="flex items-center gap-2 text-lg font-bold tracking-tight text-[#fff4e9]">
               Lightweight Orchestrator
               <span className="rounded bg-[#d98262]/10 px-2 py-0.5 text-xs font-semibold text-[#f0b37c] border border-[#d98262]/25">
-                Docker Engine API
+                Docker · Ansible · Nagios
               </span>
             </h1>
             <p className="text-xs text-[#bfa8ae]">
-              Health checks and restart policy
+              Deployment, monitoring, and recovery
             </p>
           </div>
         </div>

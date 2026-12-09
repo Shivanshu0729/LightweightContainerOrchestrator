@@ -9,6 +9,8 @@ from backend.app.models import ContainerModel, EventModel
 from backend.app.services.docker_manager import docker_manager
 from backend.app.services.health_monitor import health_monitor
 from backend.app.services.recovery_manager import recovery_manager
+from backend.app.services.nagios_manager import nagios_manager
+from backend.app.services.nagios_recovery_manager import nagios_recovery_manager
 
 logger = logging.getLogger("orchestrator.monitor")
 
@@ -39,11 +41,17 @@ class MonitorWorker:
     def startup_reconciliation(self) -> None:
         db: Session = SessionLocal()
         try:
+            nagios_targets = nagios_recovery_manager.configured_container_names()
             containers = db.query(ContainerModel).all()
             for container in containers:
                 try:
                     result = health_monitor.check_container_health(container)
-                    recovery_manager.reconcile(db, container, result)
+                    recovery_manager.reconcile(
+                        db,
+                        container,
+                        result,
+                        allow_auto_restart=container.name not in nagios_targets,
+                    )
                 except Exception as e:
                     logger.error(f"Error during startup reconciliation for {container.name}: {e}")
         finally:
@@ -61,13 +69,22 @@ class MonitorWorker:
     async def _check_all_containers(self) -> None:
         db: Session = SessionLocal()
         try:
+            nagios_targets = nagios_recovery_manager.configured_container_names()
             containers = db.query(ContainerModel).all()
             for container in containers:
                 try:
                     result = health_monitor.check_container_health(container)
-                    recovery_manager.reconcile(db, container, result)
+                    recovery_manager.reconcile(
+                        db,
+                        container,
+                        result,
+                        allow_auto_restart=container.name not in nagios_targets,
+                    )
                 except Exception as e:
                     logger.error(f"Error checking container {container.name}: {e}")
+            snapshot = nagios_manager.collect(db)
+            if snapshot["available"]:
+                nagios_recovery_manager.recover_down_services(db, snapshot["services"])
             await self.broadcast_event("tick")
         finally:
             db.close()

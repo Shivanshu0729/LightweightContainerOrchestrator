@@ -4,8 +4,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.app.config import settings
 from backend.app.database import init_db
-from backend.app.api import containers, health, system
+from backend.app.api import containers, deployments, health, monitoring, system
 from backend.app.workers.monitor import monitor_worker
+from backend.app.services.ansible_manager import ansible_manager
+from backend.app.services.nagios_recovery_manager import nagios_recovery_manager
 
 logging.basicConfig(
     level=logging.INFO,
@@ -17,6 +19,8 @@ logger = logging.getLogger("orchestrator")
 async def lifespan(app: FastAPI):
     logger.info("Initializing database...")
     init_db()
+    ansible_manager.mark_interrupted_deployments()
+    nagios_recovery_manager.mark_interrupted_recoveries()
 
     logger.info("Running orchestrator startup state reconciliation against Docker...")
     monitor_worker.startup_reconciliation()
@@ -32,7 +36,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Lightweight Container Orchestrator",
     version="1.0.0",
-    description="A lightweight Docker container orchestration platform with health checking and auto-restart.",
+    description="Docker container management with Ansible deployment, Nagios Core monitoring, and controlled recovery.",
     lifespan=lifespan
 )
 
@@ -48,6 +52,8 @@ app.add_middleware(
 app.include_router(health.router)
 app.include_router(system.router)
 app.include_router(containers.router)
+app.include_router(deployments.router)
+app.include_router(monitoring.router)
 
 @app.get("/")
 def root():

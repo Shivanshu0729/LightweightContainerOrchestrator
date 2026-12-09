@@ -1,6 +1,6 @@
-# Lightweight Container Orchestrator with Health Checking & Auto-Restart
+# Lightweight Container Orchestrator with Automated Deployment Using Ansible and Service Monitoring Using Nagios
 
-A robust, lightweight Docker container orchestration platform inspired by core Kubernetes architectural principles (declarative desired state, autonomous control loops, active health checking, and automatic self-healing recovery), built using the Docker Engine API, FastAPI, SQLite, and a React + Vite dashboard.
+A Docker container orchestration and DevOps dashboard built with Docker Engine, FastAPI, SQLite, Ansible, Nagios Core, and React + Vite.
 
 ---
 
@@ -24,6 +24,9 @@ flowchart TD
             RM["RecoveryManager (State Reconciler & Backoff)"]
             DEP["DeploymentManager (Rolling Updates)"]
             MET["MetricsManager (Real-time Telemetry)"]
+            ANS["AnsibleManager (fixed playbooks)"]
+            NAG["NagiosManager (status.dat reader)"]
+            NREC["NagiosRecoveryManager (explicit allowlist)"]
         end
         
         subgraph Workers ["Autonomous Control Loop"]
@@ -34,6 +37,12 @@ flowchart TD
     subgraph DockerHost ["Docker Engine (Local Daemon)"]
         ENGINE["Docker Daemon (/var/run/docker.sock or Named Pipe)"]
         CONTAINERS["Managed Application Containers"]
+    end
+
+    subgraph DevOps ["DevOps Services"]
+        RUNNER["Isolated Ansible runner"]
+        NAGIOS["Nagios Core"]
+        NSTATUS[(Nagios status.dat)]
     end
 
     UI -->|HTTP Requests| API
@@ -47,6 +56,15 @@ flowchart TD
     RM --> DB
     DEP --> DM
     MET --> DM
+    API --> ANS
+    ANS -->|Fixed playbooks| RUNNER
+    RUNNER -->|Docker Compose| ENGINE
+    NAGIOS -->|HTTP checks| API
+    NAGIOS --> NSTATUS
+    NSTATUS --> NAG
+    NAG --> DB
+    NAG --> NREC
+    NREC --> DM
     DM -->|Docker API| ENGINE
     ENGINE --> CONTAINERS
 ```
@@ -74,6 +92,14 @@ flowchart TD
    - On orchestrator restart, loads registered containers from SQLite, inspects live Docker containers, reconciles discrepancies, and resumes monitoring.
 9. **Modern Reactive UI**:
    - Tailwind CSS dark-mode dashboard with cluster metric cards, container status badges, port links, modal inspectors, and live SSE updates.
+10. **Ansible deployment**:
+   - Runs fixed, version-controlled playbooks in an isolated Linux runner; captures status, output, errors, and persistent history.
+11. **Nagios Core monitoring**:
+   - Checks the FastAPI HTTP endpoint and exposes actual Nagios state, plugin output, alerts, and check history.
+12. **Nagios-controlled recovery**:
+   - Restarts only containers explicitly mapped to a Nagios service, with a cooldown and hourly attempt limit.
+13. **Unified operations dashboard**:
+   - Displays deployment history, monitoring data, alerts, recovery outcomes, and existing container metrics.
 
 ---
 
@@ -82,7 +108,7 @@ flowchart TD
 - **Backend**: Python 3.11+, FastAPI, Docker SDK for Python (`docker`), Pydantic v2, SQLAlchemy 2.0, SQLite, `httpx`, `uvicorn`.
 - **Frontend**: React 19, TypeScript, Vite, Tailwind CSS, Lucide React icons.
 - **Testing**: `pytest`, `pytest-asyncio`, FastAPI `TestClient`, and real Docker Engine integration tests.
-- **Infrastructure**: Docker Engine, Docker Compose, Windows PowerShell support.
+- **Infrastructure**: Docker Engine, Docker Compose, Ansible Core, Nagios Core, Windows PowerShell support.
 
 ---
 
@@ -94,12 +120,17 @@ LightweightOrchestrator/
 │   ├── app/
 │   │   ├── api/
 │   │   │   ├── containers.py       # Container CRUD, start/stop/restart, logs, stats, update
+│   │   │   ├── deployments.py      # Ansible job execution status and history
 │   │   │   ├── health.py           # Orchestrator health & Docker connectivity
+│   │   │   ├── monitoring.py       # Nagios alerts, checks, and recovery history
 │   │   │   └── system.py           # Cluster stats & SSE event streaming
 │   │   ├── services/
+│   │   │   ├── ansible_manager.py  # Safe execution through the isolated Ansible runner
 │   │   │   ├── deployment_manager.py # Rolling updates engine
 │   │   │   ├── docker_manager.py     # Docker SDK wrapper with named-pipe support
 │   │   │   ├── health_monitor.py     # Native Docker health + HTTP probe checking
+│   │   │   ├── nagios_manager.py     # Nagios status-file parsing and history
+│   │   │   ├── nagios_recovery_manager.py # Allowlisted restart workflow
 │   │   │   ├── metrics_manager.py    # Real Docker CPU/Memory/IO parser
 │   │   │   └── recovery_manager.py   # Desired state reconciler & exponential backoff
 │   │   ├── workers/
@@ -134,6 +165,13 @@ LightweightOrchestrator/
 │   ├── nginx.conf
 │   └── package.json
 ├── docker-compose.yml
+├── ansible/
+│   ├── inventory.ini
+│   ├── requirements.yml
+│   └── playbooks/deploy.yml
+├── nagios/
+│   ├── Dockerfile
+│   └── conf.d/orchestrator.cfg
 ├── pytest.ini
 ├── run_backend.ps1
 ├── run_frontend.ps1
@@ -164,7 +202,9 @@ LightweightOrchestrator/
 
 ## Installation & Running
 
-### Option 1: Running Locally on Windows (Recommended for Development)
+### Option 1: Running locally on Windows (backend/frontend development)
+
+This mode runs the existing API and frontend. Ansible deployments and Nagios monitoring require the Docker Compose services described in Option 2; without them the dashboard explicitly reports those integrations as unavailable.
 
 #### 1. Setup & Start Backend
 Open a PowerShell terminal in the project root:
@@ -195,28 +235,75 @@ npm run dev
 
 ---
 
-### Option 2: Running via Docker Compose
+### Option 2: Running the complete DevOps stack via Docker Compose (Recommended)
 
 ```powershell
-docker-compose up --build
+docker compose up --build
 ```
 - **Frontend URL**: `http://localhost:5173`
 - **Backend URL**: `http://localhost:8088`
+- **Nagios Core UI**: `http://localhost:8081/nagios4/` (user `nagiosadmin`; set `NAGIOSADMIN_PASSWORD` before starting)
+
+Docker Desktop must be running in Linux-container mode. Compose starts the FastAPI backend, frontend, isolated Ansible runner, and Nagios Core. The Ansible runner uses the repository's existing Compose file and deploys/restarts the `frontend` and `nagios` services; it deliberately leaves the backend control plane running so it can retain deployment status and logs.
+
+The backend and Ansible runner require access to the Docker Engine socket. Treat Docker socket access as privileged host access. The Nagios web port is bound to localhost; change the bind address only when you have configured appropriate network access controls.
 
 ---
 
 ## Environment Variables Configuration
 
-Copy `.env.example` to `.env`:
+Copy `.env.example` to `.env` if you need to override local defaults. Empty values are ignored by the backend and use the defaults in `backend/app/config.py`. Compose supplies its own database path and Nagios status-file path.
 ```ini
-DATABASE_URL=sqlite:///./orchestrator.db
-HEALTH_CHECK_INTERVAL=5
-MAX_RESTART_ATTEMPTS=5
-RESTART_BACKOFF_BASE=5
-API_HOST=0.0.0.0
-API_PORT=8088
-CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000
+DATABASE_URL=
+HEALTH_CHECK_INTERVAL=
+MAX_RESTART_ATTEMPTS=
+RESTART_BACKOFF_BASE=
+API_HOST=
+API_PORT=
+ANSIBLE_RUNNER_CONTAINER=lightweight-orchestrator-ansible-runner
+ANSIBLE_TIMEOUT_SECONDS=600
+NAGIOS_STATUS_FILE=/var/lib/nagios4/status.dat
+NAGIOS_STATUS_MAX_AGE_SECONDS=120
+NAGIOS_RECOVERY_MAP={}
+NAGIOS_RECOVERY_COOLDOWN_SECONDS=300
+NAGIOS_RECOVERY_MAX_ATTEMPTS_PER_HOUR=3
+NAGIOS_RECOVERY_VERIFY_TIMEOUT_SECONDS=30
+NAGIOSADMIN_PASSWORD=change-me-before-exposing
 ```
+
+### Ansible deployment
+
+- `ansible/inventory.ini` targets the local Docker controller; `ansible/requirements.yml` pins the `community.docker` collection.
+- `ansible/playbooks/deploy.yml` validates Docker/Compose and has fixed `deploy` and `restart` tags. The backend accepts only these two actions; it never accepts arbitrary commands.
+- In the complete Compose setup, the backend invokes `ansible-playbook` via Docker exec in the dedicated runner. The runner mounts the project read-only and Docker socket for orchestration.
+- Deployment status and complete playbook output are stored in the `deployments` SQLite table. Jobs have a configurable timeout and only one can run at a time.
+
+Manual playbook run from the runner:
+```powershell
+docker exec lightweight-orchestrator-ansible-runner ansible-playbook -i /workspace/ansible/inventory.ini /workspace/ansible/playbooks/deploy.yml --tags deploy
+docker exec lightweight-orchestrator-ansible-runner ansible-playbook -i /workspace/ansible/inventory.ini /workspace/ansible/playbooks/deploy.yml --tags restart
+```
+
+Trigger and inspect a deployment through the API:
+```powershell
+$deployment = Invoke-RestMethod -Method Post -Uri http://localhost:8088/api/deployments -ContentType 'application/json' -Body '{"action":"deploy"}'
+Invoke-RestMethod "http://localhost:8088/api/deployments/$($deployment.id)"
+Invoke-RestMethod http://localhost:8088/api/monitoring | ConvertTo-Json -Depth 6
+```
+
+### Nagios monitoring and notifications
+
+- Nagios Core checks the FastAPI `/api/health` HTTP endpoint, the frontend `/` HTTP endpoint, and the Nagios web listener every minute, retries failures, and records real plugin responses. The UI is at `http://localhost:8081/nagios4/`.
+- The backend reads Nagios Core's actual `/var/lib/nagios4/status.dat` through a read-only shared volume. If the file is absent, unreadable, or stale, the API reports monitoring as unavailable instead of inventing a status.
+- Service alert notifications are enabled for warning, unknown, critical/down, and recovery states. Configure an MTA/SMTP relay and the `nagiosadmin` contact email in `nagios/conf.d/orchestrator.cfg` for message delivery; dashboard alerts work independently of email delivery.
+- To enable controlled restarts, set `NAGIOS_RECOVERY_MAP` to a JSON object mapping an exact Nagios service key to an existing managed-container name. Example: `{"orchestrator-backend/FastAPI API":"api-container"}`. Do not map the backend API to unrelated containers. Unmapped services are never restarted. Mapped containers use Nagios as their restart authority, with a 5-minute cooldown and a maximum of 3 attempts per hour by default.
+- Monitoring checks, alert transitions, deployment results, and recovery events are persisted in SQLite. Compose stores the database and Nagios runtime state in named volumes.
+
+To try a configured recovery, register the target container in the dashboard, add its monitored Nagios service key to `NAGIOS_RECOVERY_MAP` in `.env`, then recreate the backend so it loads that setting:
+```powershell
+docker compose up -d --force-recreate backend
+```
+Nagios must report that mapped service as `DOWN`; WARNING and UNKNOWN do not trigger recovery. The dashboard records whether restart and post-restart health verification succeeded.
 
 ---
 
@@ -239,6 +326,13 @@ CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,h
 | `GET` | `/api/containers/{id}/events` | Fetch full lifecycle event audit trail |
 | `POST` | `/api/containers/{id}/update` | Execute safe rolling update to a new image tag |
 | `POST` | `/api/containers/{id}/reset-restarts` | Reset restart counter and backoff timer |
+| `POST` | `/api/deployments` | Start a fixed Ansible `deploy` or `restart` playbook |
+| `GET` | `/api/deployments` | List deployment status, logs, errors, and history |
+| `GET` | `/api/deployments/{id}` | Get one deployment execution |
+| `GET` | `/api/monitoring` | Read actual Nagios services, alerts, and history (includes `available`) |
+| `GET` | `/api/monitoring/alerts` | Return active Nagios alerts with monitoring availability |
+| `GET` | `/api/monitoring/history` | List persisted Nagios service checks |
+| `GET` | `/api/recovery/events` | List Nagios-triggered recovery actions |
 
 ---
 
@@ -303,17 +397,20 @@ Run the complete test suite:
 .\.venv\Scripts\python.exe -m pytest -v
 ```
 
-### Verified Test Results:
-- `backend/tests/test_api.py::test_api_health_endpoint` **PASSED**
-- `backend/tests/test_api.py::test_api_system_stats` **PASSED**
-- `backend/tests/test_api.py::test_create_container_validation_errors` **PASSED**
-- `backend/tests/test_api.py::test_container_not_found` **PASSED**
-- `backend/tests/test_docker_integration.py::test_real_docker_auto_recovery` **PASSED**
-- `backend/tests/test_recovery.py::test_recovery_stops_container_when_desired_state_is_stopped` **PASSED**
-- `backend/tests/test_recovery.py::test_recovery_exceeds_max_restart_attempts` **PASSED**
-- `backend/tests/test_recovery.py::test_recovery_respects_exponential_backoff` **PASSED**
-- `backend/tests/test_recovery.py::test_recovery_triggers_restart_after_backoff_elapses` **PASSED**
-- `backend/tests/test_recovery.py::test_recovery_records_recovery_event_when_healthy` **PASSED**
+### Integration coverage
+
+The API, parser, and recovery tests run without a Docker daemon. `backend/tests/test_docker_integration.py` requires a live Docker Engine. Actual Ansible and Nagios execution also requires building and starting the Compose services. To check a real Nagios failure, stop the backend, wait for Nagios's configured retries, inspect the Nagios UI, and start the backend again:
+```powershell
+docker compose stop backend
+# Wait for the Nagios host/service retries, then check http://localhost:8081/nagios4/
+docker compose start backend
+```
+
+DevOps integration unit/API tests:
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q backend\tests\test_devops_services.py backend\tests\test_api.py
+```
+These tests verify Nagios status parsing, alert transitions, mapped recovery safeguards, and fixed Ansible runner arguments. To verify the real Ansible runner and Nagios Core, Docker Desktop must be running; start the complete Compose stack, then use the deployment buttons and Nagios UI. The UI reports unavailable status if Nagios has not produced fresh status data.
 
 ---
 

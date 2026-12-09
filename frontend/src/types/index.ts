@@ -61,6 +61,78 @@ export interface SystemStats {
   total_restarts: number;
   docker_connected: boolean;
   docker_version: string | null;
+  stopped_containers: number;
+  healthy_services: number | null;
+  failed_services: number | null;
+  active_alerts: number | null;
+  last_deployment_at: string | null;
+}
+
+export interface Deployment {
+  id: string;
+  action: 'deploy' | 'restart';
+  status: 'queued' | 'running' | 'succeeded' | 'failed';
+  logs: string;
+  error: string | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface NagiosService {
+  service_key: string;
+  host_name: string;
+  service_description: string;
+  status: 'UP' | 'DOWN' | 'WARNING' | 'UNKNOWN';
+  response: string;
+  last_check: string | null;
+}
+
+export interface ServiceAlert {
+  id: string;
+  service_key: string;
+  status: string;
+  details: string | null;
+  active: boolean;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export interface MonitoringHistory {
+  id: string;
+  service_key: string;
+  host_name: string;
+  service_description: string;
+  status: string;
+  response: string | null;
+  last_check: string | null;
+  recorded_at: string;
+}
+
+export interface MonitoringSnapshot {
+  available: boolean;
+  detail: string | null;
+  checked_at: string | null;
+  services: NagiosService[];
+  alerts: ServiceAlert[];
+  history: MonitoringHistory[];
+}
+
+export interface MonitoringAlerts {
+  available: boolean;
+  detail: string | null;
+  alerts: ServiceAlert[];
+}
+
+export interface RecoveryEvent {
+  id: string;
+  service_key: string;
+  container_id: string | null;
+  container_name: string;
+  status: 'running' | 'succeeded' | 'failed' | 'skipped';
+  details: string | null;
+  timestamp: string;
 }
 
 export interface CreateContainerPayload {

@@ -11,6 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY backend/ ./backend/
 COPY pytest.ini .
+RUN mkdir -p /app/data
 
 ENV PYTHONPATH=/app
 ENV API_HOST=0.0.0.0

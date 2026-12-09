@@ -1,0 +1,52 @@
+---
+- name: Deploy the orchestrator application services
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    project_dir: /workspace
+    compose_file: docker-compose.yml
+    managed_services:
+      - frontend
+      - nagios
+  tasks:
+    - name: Verify Docker Engine connectivity
+      community.docker.docker_host_info:
+        docker_host: unix:///var/run/docker.sock
+      changed_when: false
+      tags:
+        - always
+
+    - name: Validate the existing Compose configuration
+      ansible.builtin.command:
+        argv:
+          - docker
+          - compose
+          - -f
+          - "{{ project_dir }}/{{ compose_file }}"
+          - config
+          - --quiet
+      changed_when: false
+      tags:
+        - always
+
+    - name: Build and start configured application services
+      community.docker.docker_compose_v2:
+        project_src: "{{ project_dir }}"
+        files:
+          - "{{ compose_file }}"
+        services: "{{ managed_services }}"
+        state: present
+        build: always
+      tags:
+        - deploy
+
+    - name: Restart configured application services
+      community.docker.docker_compose_v2:
+        project_src: "{{ project_dir }}"
+        files:
+          - "{{ compose_file }}"
+        services: "{{ managed_services }}"
+        state: restarted
+      tags:
+        - restart

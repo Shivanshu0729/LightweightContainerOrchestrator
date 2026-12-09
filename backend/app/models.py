@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import Column, String, Integer, Boolean, Text, DateTime, ForeignKey
+from sqlalchemy import Column, String, Integer, Boolean, Text, DateTime, ForeignKey, Index
 from sqlalchemy.orm import relationship
 from backend.app.database import Base
 
@@ -41,3 +41,58 @@ class EventModel(Base):
     timestamp = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
 
     container = relationship("ContainerModel", back_populates="events")
+
+class DeploymentModel(Base):
+    __tablename__ = "deployments"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    action = Column(String(20), nullable=False, default="deploy")
+    status = Column(String(20), nullable=False, default="queued", index=True)
+    logs = Column(Text, nullable=False, default="")
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    started_at = Column(DateTime, nullable=True)
+    finished_at = Column(DateTime, nullable=True)
+
+class MonitoringCheckModel(Base):
+    __tablename__ = "monitoring_checks"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    service_key = Column(String(255), nullable=False, index=True)
+    host_name = Column(String(255), nullable=False)
+    service_description = Column(String(255), nullable=False)
+    status = Column(String(20), nullable=False)
+    response = Column(Text, nullable=True)
+    last_check = Column(DateTime, nullable=True)
+    recorded_at = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (
+        Index("ix_monitoring_checks_service_recorded", "service_key", "recorded_at"),
+    )
+
+class ServiceAlertModel(Base):
+    __tablename__ = "service_alerts"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    service_key = Column(String(255), nullable=False, unique=True, index=True)
+    status = Column(String(20), nullable=False)
+    details = Column(Text, nullable=True)
+    active = Column(Boolean, nullable=False, default=True, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    resolved_at = Column(DateTime, nullable=True)
+
+class RecoveryEventModel(Base):
+    __tablename__ = "recovery_events"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    service_key = Column(String(255), nullable=False, index=True)
+    container_id = Column(String(36), ForeignKey("containers.id", ondelete="SET NULL"), nullable=True, index=True)
+    container_name = Column(String(100), nullable=False)
+    status = Column(String(20), nullable=False)
+    details = Column(Text, nullable=True)
+    timestamp = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (
+        Index("ix_recovery_events_service_timestamp", "service_key", "timestamp"),
+    )

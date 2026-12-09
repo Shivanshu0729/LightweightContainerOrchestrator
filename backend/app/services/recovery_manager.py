@@ -7,7 +7,13 @@ from backend.app.services.docker_manager import docker_manager
 from backend.app.services.health_monitor import HealthCheckResult
 
 class RecoveryManager:
-    def reconcile(self, db: Session, container: ContainerModel, health_result: HealthCheckResult) -> None:
+    def reconcile(
+        self,
+        db: Session,
+        container: ContainerModel,
+        health_result: HealthCheckResult,
+        allow_auto_restart: bool = True,
+    ) -> None:
         now = datetime.utcnow()
 
         if container.desired_state == "stopped":
@@ -55,7 +61,7 @@ class RecoveryManager:
         container.actual_status = health_result.actual_status
         container.health_status = health_result.health_status
 
-        if not container.auto_restart:
+        if not container.auto_restart or not allow_auto_restart:
             db.commit()
             return
 

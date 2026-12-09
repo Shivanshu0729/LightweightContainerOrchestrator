@@ -4,13 +4,19 @@ import { StatsCards } from './components/StatsCards';
 import { ContainerTable } from './components/ContainerTable';
 import { DeployModal } from './components/DeployModal';
 import { ContainerDetailsModal } from './components/ContainerDetailsModal';
-import type { Container, CreateContainerPayload, SystemStats } from './types';
+import { OpsPanels } from './components/OpsPanels';
+import type { Container, CreateContainerPayload, Deployment, MonitoringSnapshot, RecoveryEvent, SystemStats } from './types';
 import { api } from './services/api';
 import heroImage from './assets/hero.png';
 
 export function App() {
   const [containers, setContainers] = useState<Container[]>([]);
   const [systemStats, setSystemStats] = useState<SystemStats | null>(null);
+  const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [monitoring, setMonitoring] = useState<MonitoringSnapshot | null>(null);
+  const [recoveryEvents, setRecoveryEvents] = useState<RecoveryEvent[]>([]);
+  const [operationsError, setOperationsError] = useState<string | null>(null);
+  const [isStartingDeployment, setIsStartingDeployment] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [actionInProgressId, setActionInProgressId] = useState<string | null>(null);
   const [isDeployModalOpen, setIsDeployModalOpen] = useState(false);
@@ -33,12 +39,34 @@ export function App() {
       ]);
       setSystemStats(stats);
       setContainers(list);
+      const operations = await Promise.allSettled([
+        api.getDeployments(),
+        api.getMonitoring(),
+        api.getRecoveryEvents(),
+      ]);
+      if (operations[0].status === 'fulfilled') setDeployments(operations[0].value);
+      if (operations[1].status === 'fulfilled') {
+        setMonitoring(operations[1].value);
+      } else {
+        setMonitoring(null);
+      }
+      if (operations[2].status === 'fulfilled') setRecoveryEvents(operations[2].value);
+      const rejected = operations.find((result) => result.status === 'rejected');
+      setOperationsError(
+        rejected?.status === 'rejected'
+          ? rejected.reason instanceof Error ? rejected.reason.message : 'Failed to load operations data.'
+          : null
+      );
 
       if (selectedContainer) {
         const updated = list.find((c) => c.id === selectedContainer.id);
         if (updated) setSelectedContainer(updated);
       }
-    } catch {
+    } catch (err) {
+      setMonitoring(null);
+      setOperationsError(
+        err instanceof Error ? err.message : 'Failed to load dashboard data.'
+      );
     } finally {
       if (!quiet) setIsRefreshing(false);
     }
@@ -129,6 +157,20 @@ export function App() {
     await api.createContainer(payload);
     showNotification('success', `Container '${payload.name}' deployed successfully.`);
     await loadData(true);
+  };
+
+  const handleRunDeployment = async (action: 'deploy' | 'restart') => {
+    setIsStartingDeployment(true);
+    try {
+      const deployment = await api.startDeployment(action);
+      setDeployments((current) => [deployment, ...current.filter((item) => item.id !== deployment.id)]);
+      showNotification('success', `Ansible ${action} started.`);
+      await loadData(true);
+    } catch (err) {
+      showNotification('error', err instanceof Error ? err.message : 'Failed to start Ansible deployment.');
+    } finally {
+      setIsStartingDeployment(false);
+    }
   };
 
   const handleViewDetails = (c: Container) => {
@@ -227,10 +269,19 @@ export function App() {
             actionInProgressId={actionInProgressId}
           />
         </div>
+
+        <OpsPanels
+          deployments={deployments}
+          monitoring={monitoring}
+          recoveryEvents={recoveryEvents}
+          isStartingDeployment={isStartingDeployment}
+          error={operationsError}
+          onRunDeployment={handleRunDeployment}
+        />
       </main>
 
       <footer className="border-t border-[#80606a]/30 py-6 text-center text-xs text-[#9e858f]">
-        Lightweight Orchestrator · Docker Engine API · FastAPI
+        Lightweight Orchestrator · Docker Engine API · Ansible · Nagios Core · FastAPI
       </footer>
 
       <DeployModal

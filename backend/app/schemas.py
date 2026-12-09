@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Literal
 from pydantic import BaseModel, Field, ConfigDict
 
 class HealthCheckConfig(BaseModel):
@@ -81,6 +81,82 @@ class SystemStatsResponse(BaseModel):
     total_restarts: int
     docker_connected: bool
     docker_version: Optional[str] = None
+    stopped_containers: int = 0
+    healthy_services: Optional[int] = None
+    failed_services: Optional[int] = None
+    active_alerts: Optional[int] = None
+    last_deployment_at: Optional[datetime] = None
+
+class DeploymentCreateRequest(BaseModel):
+    action: Literal["deploy", "restart"] = "deploy"
+
+class DeploymentResponse(BaseModel):
+    id: str
+    action: str
+    status: str
+    logs: str
+    error: Optional[str] = None
+    created_at: datetime
+    started_at: Optional[datetime] = None
+    finished_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class NagiosServiceResponse(BaseModel):
+    service_key: str
+    host_name: str
+    service_description: str
+    status: Literal["UP", "DOWN", "WARNING", "UNKNOWN"]
+    response: str
+    last_check: Optional[datetime] = None
+
+class ServiceAlertResponse(BaseModel):
+    id: str
+    service_key: str
+    status: str
+    details: Optional[str] = None
+    active: bool
+    created_at: datetime
+    updated_at: datetime
+    resolved_at: Optional[datetime] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class MonitoringHistoryResponse(BaseModel):
+    id: str
+    service_key: str
+    host_name: str
+    service_description: str
+    status: str
+    response: Optional[str] = None
+    last_check: Optional[datetime] = None
+    recorded_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
+
+class MonitoringResponse(BaseModel):
+    available: bool
+    detail: Optional[str] = None
+    checked_at: Optional[datetime] = None
+    services: List[NagiosServiceResponse] = Field(default_factory=list)
+    alerts: List[ServiceAlertResponse] = Field(default_factory=list)
+    history: List[MonitoringHistoryResponse] = Field(default_factory=list)
+
+class MonitoringAlertsResponse(BaseModel):
+    available: bool
+    detail: Optional[str] = None
+    alerts: List[ServiceAlertResponse] = Field(default_factory=list)
+
+class RecoveryEventResponse(BaseModel):
+    id: str
+    service_key: str
+    container_id: Optional[str] = None
+    container_name: str
+    status: str
+    details: Optional[str] = None
+    timestamp: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 class OrchestratorHealthResponse(BaseModel):
     status: str
